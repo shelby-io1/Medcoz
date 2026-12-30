@@ -1,0 +1,11 @@
+# Medcoz Windows Desktop Application Dependencies
+PySide6>=6.7.0,<7.0.0
+argon2-cffi>=23.1.0,<26.0.0
+reportlab>=4.2.0,<6.0.0
+openpyxl>=3.1.5,<4.0.0
+
+# Packaging & Development
+pyinstaller>=6.10.0,<7.0.0
+pytest>=8.3.0,<10.0.0
+ruff>=0.9.0,<1.0.0
+mypy>=1.14.0,<3.0.0
