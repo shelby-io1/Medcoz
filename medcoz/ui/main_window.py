@@ -1,6 +1,13 @@
 from collections.abc import Callable
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import (
+    QEasingCurve,
+    QPoint,
+    QPropertyAnimation,
+    QSize,
+    Qt,
+    QTimer,
+)
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QFrame,
@@ -24,6 +31,7 @@ from medcoz.services.medicine_service import MedicineService
 from medcoz.services.purchase_service import PurchaseService
 from medcoz.services.report_service import ReportService
 from medcoz.services.sales_service import SalesService
+from medcoz.ui.dialogs import LoginView, SetupView
 from medcoz.ui.icons import create_nav_icon
 from medcoz.ui.logo import MedcozLogoWidget, create_medcoz_icon
 from medcoz.ui.pages.catalog_and_partners_pages import (
@@ -39,8 +47,8 @@ from medcoz.ui.pages.pos_page import PosPage
 from medcoz.ui.pages.reports_and_settings_page import ReportsPage, SettingsPage
 
 
-class MainWindow(QMainWindow):
-    """Medcoz Windows Desktop main window with collapsible NavigationRail."""
+class WorkspaceView(QWidget):
+    """Medcoz authenticated workspace with collapsible NavigationRail and module stack."""
 
     def __init__(
         self,
@@ -49,17 +57,14 @@ class MainWindow(QMainWindow):
         pharmacy: PharmacyProfile,
         actor: UserAccount,
         on_switch_user: Callable[[], None],
+        parent: QWidget | None = None,
     ) -> None:
-        super().__init__()
+        super().__init__(parent)
         self._db = db
         self._pharmacy = pharmacy
         self._actor = actor
         self._on_switch_user = on_switch_user
         self._rail_expanded = True
-
-        self.setWindowTitle(f"Medcoz — {pharmacy.name}")
-        self.setWindowIcon(create_medcoz_icon(64))
-        self.resize(1220, 760)
 
         # Instantiate services
         self.auth_service = AuthService(db)
@@ -71,9 +76,7 @@ class MainWindow(QMainWindow):
         self.expense_service = ExpenseService(db)
         self.report_service = ReportService(db)
 
-        central = QWidget()
-        self.setCentralWidget(central)
-        root = QHBoxLayout(central)
+        root = QHBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
@@ -141,15 +144,7 @@ class MainWindow(QMainWindow):
             )
         ):
             available_keys.add("reports")
-        if any(
-            actor.has_permission(p)
-            for p in (
-                PermissionCode.USERS_MANAGE,
-                PermissionCode.USERS_VIEW,
-                PermissionCode.AUDIT_VIEW,
-            )
-        ):
-            available_keys.add("settings")
+        available_keys.add("settings")
 
         dashboard_page = DashboardPage(
             self.report_service,
@@ -166,7 +161,12 @@ class MainWindow(QMainWindow):
             inventory_service=self.inventory_service,
         )
 
-        sections: list[tuple[str, list[tuple[str, str, QWidget, PermissionCode | None]]]] = [
+        sections: list[
+            tuple[
+                str,
+                list[tuple[str, str, QWidget, PermissionCode | tuple[PermissionCode, ...] | None]],
+            ]
+        ] = [
             (
                 "OPERATIONS",
                 [
@@ -254,15 +254,11 @@ class MainWindow(QMainWindow):
                     ),
                     (
                         "settings",
-                        "Staff & Settings",
+                        "Settings & About",
                         SettingsPage(
                             actor=actor, pharmacy=pharmacy, auth_service=self.auth_service
                         ),
-                        (
-                            PermissionCode.USERS_MANAGE,
-                            PermissionCode.USERS_VIEW,
-                            PermissionCode.AUDIT_VIEW,
-                        ),
+                        None,
                     ),
                 ],
             ),
@@ -307,7 +303,7 @@ class MainWindow(QMainWindow):
 
         rail_lay.addStretch()
 
-        self.switch_btn = QPushButton("  Switch User")
+        self.switch_btn = QPushButton("  Logout")
         self.switch_btn.setProperty("class", "secondary")
         self.switch_btn.setIcon(create_nav_icon("switch_user", "#132220", 16))
         self.switch_btn.setIconSize(QSize(16, 16))
@@ -382,9 +378,9 @@ class MainWindow(QMainWindow):
             )
         self.brand_row.invalidate()
         self.switch_btn.setProperty("class", "secondary" if self._rail_expanded else "icon-btn")
-        self.switch_btn.setText("  Switch User" if self._rail_expanded else "")
+        self.switch_btn.setText("  Logout" if self._rail_expanded else "")
         self.switch_btn.setFixedHeight(36)
-        self.switch_btn.setToolTip("" if self._rail_expanded else "Switch User")
+        self.switch_btn.setToolTip("" if self._rail_expanded else "Logout")
         self.switch_btn.style().unpolish(self.switch_btn)
         self.switch_btn.style().polish(self.switch_btn)
         for btn, _icon_name, label, _w in self._nav_buttons:
@@ -395,5 +391,170 @@ class MainWindow(QMainWindow):
             btn.style().polish(btn)
 
     def _switch_user(self) -> None:
-        self.close()
         self._on_switch_user()
+
+
+class _BrandSwipeCurtain(QWidget):
+    """Pure white Medcoz logo transition curtain that swipes in, swaps, and swipes out."""
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setObjectName("BrandSwipeCurtain")
+        self.setStyleSheet("QWidget#BrandSwipeCurtain { background-color: #FFFFFF; }")
+        self.setAutoFillBackground(True)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        center = QWidget(self)
+        center.setStyleSheet("background: transparent;")
+        center_lay = QHBoxLayout(center)
+        center_lay.setContentsMargins(0, 0, 0, 0)
+        center_lay.setSpacing(16)
+        center_lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        logo = MedcozLogoWidget(64, center)
+        wordmark = QLabel("Medcoz", center)
+        wordmark.setStyleSheet(
+            "font-size: 36px; font-weight: 800; color: #0F4C45; "
+            "letter-spacing: -0.5px; background: transparent;"
+        )
+        center_lay.addWidget(logo)
+        center_lay.addWidget(wordmark)
+        lay.addWidget(center)
+
+        self._anim: QPropertyAnimation | None = None
+        self.hide()
+
+    def run(
+        self,
+        *,
+        on_covered: Callable[[], None],
+        swipe_in_ms: int = 420,
+        hold_ms: int = 420,
+        swipe_out_ms: int = 460,
+    ) -> None:
+        parent = self.parentWidget()
+        if parent is None:
+            on_covered()
+            return
+        w = parent.width()
+        h = parent.height()
+        self.resize(w, h)
+        self.move(w, 0)
+        self.show()
+        self.raise_()
+
+        anim_in = QPropertyAnimation(self, b"pos", self)
+        anim_in.setDuration(swipe_in_ms)
+        anim_in.setStartValue(QPoint(w, 0))
+        anim_in.setEndValue(QPoint(0, 0))
+        anim_in.setEasingCurve(QEasingCurve.Type.OutQuart)
+        self._anim = anim_in
+
+        def _after_in() -> None:
+            on_covered()
+            self.raise_()
+            QTimer.singleShot(hold_ms, _swipe_out)
+
+        def _swipe_out() -> None:
+            cur_parent = self.parentWidget()
+            cur_w = cur_parent.width() if cur_parent is not None else w
+            anim_out = QPropertyAnimation(self, b"pos", self)
+            anim_out.setDuration(swipe_out_ms)
+            anim_out.setStartValue(QPoint(0, 0))
+            anim_out.setEndValue(QPoint(-cur_w, 0))
+            anim_out.setEasingCurve(QEasingCurve.Type.InOutQuart)
+            anim_out.finished.connect(self.hide)
+            self._anim = anim_out
+            anim_out.start()
+
+        anim_in.finished.connect(_after_in)
+        anim_in.start()
+
+
+class MedcozAppWindow(QMainWindow):
+    """Single unified Medcoz desktop window hosting Setup, Sign-In, and Workspace."""
+
+    def __init__(self, *, db: DatabaseManager) -> None:
+        super().__init__()
+        self._db = db
+        self._auth = AuthService(db)
+        self._workspace: WorkspaceView | None = None
+        self._login_view: LoginView | None = None
+        self._curtain = _BrandSwipeCurtain(self)
+
+        self.setWindowIcon(create_medcoz_icon(64))
+        self.resize(1280, 780)
+
+        self._root_stack = QStackedWidget()
+        self.setCentralWidget(self._root_stack)
+
+        if not self._auth.is_initialized():
+            self.setWindowTitle("Medcoz — Initial Pharmacy Setup")
+            setup = SetupView(
+                self._auth,
+                on_completed=self._enter_workspace,
+                on_exit=self.close,
+            )
+            self._root_stack.addWidget(setup)
+            self._root_stack.setCurrentWidget(setup)
+        else:
+            self._show_login(animate=False)
+
+    def _run_transition(self, swap_fn: Callable[[], None], *, animate: bool) -> None:
+        if not animate or not self.isVisible():
+            swap_fn()
+            return
+        self._curtain.run(on_covered=swap_fn)
+
+    def _show_login(self, *, animate: bool = True) -> None:
+        def _swap() -> None:
+            pharmacy = self._auth.get_pharmacy()
+            title_suffix = f" ({pharmacy.name})" if pharmacy else ""
+            self.setWindowTitle(f"Medcoz — Staff Sign In{title_suffix}")
+
+            old_workspace = self._workspace
+            self._workspace = None
+
+            if self._login_view is None:
+                self._login_view = LoginView(
+                    self._auth,
+                    on_authenticated=self._enter_workspace,
+                    on_exit=self.close,
+                )
+                self._root_stack.addWidget(self._login_view)
+            else:
+                self._login_view.reset_form()
+
+            self._root_stack.setCurrentWidget(self._login_view)
+
+            if old_workspace is not None:
+                old_workspace.hide()
+                self._root_stack.removeWidget(old_workspace)
+                old_workspace.deleteLater()
+
+        self._run_transition(_swap, animate=animate)
+
+    def _enter_workspace(self, pharmacy: PharmacyProfile, actor: UserAccount) -> None:
+        def _swap() -> None:
+            self.setWindowTitle(f"Medcoz — {pharmacy.name}")
+
+            old_workspace = self._workspace
+            self._workspace = WorkspaceView(
+                db=self._db,
+                pharmacy=pharmacy,
+                actor=actor,
+                on_switch_user=self._show_login,
+            )
+            self._root_stack.addWidget(self._workspace)
+            self._root_stack.setCurrentWidget(self._workspace)
+
+            if old_workspace is not None:
+                old_workspace.hide()
+                self._root_stack.removeWidget(old_workspace)
+                old_workspace.deleteLater()
+
+        self._run_transition(_swap, animate=True)

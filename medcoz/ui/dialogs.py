@@ -1,6 +1,6 @@
-from PySide6.QtCore import Qt
+from collections.abc import Callable
+
 from PySide6.QtWidgets import (
-    QDialog,
     QFormLayout,
     QFrame,
     QHBoxLayout,
@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 
 from medcoz.core.exceptions import AppError
 from medcoz.services.auth_service import AuthService, PharmacyProfile, UserAccount
-from medcoz.ui.logo import MedcozLogoWidget, create_medcoz_icon
+from medcoz.ui.logo import MedcozLogoWidget
 
 
 def _build_hero_panel(subtitle: str) -> QFrame:
@@ -70,24 +70,20 @@ def _build_hero_panel(subtitle: str) -> QFrame:
     return hero
 
 
-class SetupDialog(QDialog):
-    """First-run full-screen offline pharmacy setup wizard."""
+class SetupView(QWidget):
+    """First-run offline pharmacy setup view hosted inside the unified main window."""
 
-    def __init__(self, auth_service: AuthService, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        auth_service: AuthService,
+        *,
+        on_completed: Callable[[PharmacyProfile, UserAccount], None],
+        on_exit: Callable[[], object],
+        parent: QWidget | None = None,
+    ) -> None:
         super().__init__(parent)
         self._auth = auth_service
-        self.result_pharmacy: PharmacyProfile | None = None
-        self.result_owner: UserAccount | None = None
-
-        self.setWindowTitle("Medcoz — Initial Pharmacy Setup")
-        self.setWindowIcon(create_medcoz_icon(64))
-        self.setWindowFlags(
-            Qt.WindowType.Window
-            | Qt.WindowType.WindowMinimizeButtonHint
-            | Qt.WindowType.WindowMaximizeButtonHint
-            | Qt.WindowType.WindowCloseButtonHint
-        )
-        self.setWindowState(Qt.WindowState.WindowMaximized)
+        self._on_completed = on_completed
 
         root = QHBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -154,6 +150,7 @@ class SetupDialog(QDialog):
         self.confirm.setEchoMode(QLineEdit.EchoMode.Password)
         self.confirm.setPlaceholderText("Re-enter password")
         self.confirm.setMaxLength(128)
+
         self.pharmacy_name.returnPressed.connect(self.phone.setFocus)
         self.phone.returnPressed.connect(self.address.setFocus)
         self.address.returnPressed.connect(self.currency.setFocus)
@@ -178,15 +175,11 @@ class SetupDialog(QDialog):
         exit_btn = QPushButton("Exit")
         exit_btn.setProperty("class", "secondary")
         exit_btn.setFixedHeight(40)
-        exit_btn.setAutoDefault(False)
-        exit_btn.setDefault(False)
-        exit_btn.clicked.connect(self.reject)
+        exit_btn.clicked.connect(on_exit)
 
         submit = QPushButton("Create Pharmacy")
         submit.setProperty("class", "primary")
         submit.setFixedHeight(40)
-        submit.setAutoDefault(False)
-        submit.setDefault(False)
         submit.clicked.connect(self._submit)
 
         btn_row.addWidget(exit_btn, 1)
@@ -202,6 +195,7 @@ class SetupDialog(QDialog):
 
         right_scroll.setWidget(right_wrap)
         root.addWidget(right_scroll, 6)
+        self.pharmacy_name.setFocus()
 
     def _show_error(self, message: str) -> None:
         self.error_label.setText(message)
@@ -224,33 +218,28 @@ class SetupDialog(QDialog):
                 owner_username=self.username.text(),
                 owner_password=self.password.text(),
             )
-            self.result_pharmacy = pharmacy
-            self.result_owner = owner
-            self.accept()
+            self._on_completed(pharmacy, owner)
         except AppError as exc:
             self._show_error(exc.message)
 
 
-class LoginDialog(QDialog):
-    """Full-screen local staff sign-in screen with Argon2id verification."""
+class LoginView(QWidget):
+    """Local staff sign-in view hosted inside the unified main window."""
 
-    def __init__(self, auth_service: AuthService, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        auth_service: AuthService,
+        *,
+        on_authenticated: Callable[[PharmacyProfile, UserAccount], None],
+        on_exit: Callable[[], object],
+        parent: QWidget | None = None,
+    ) -> None:
         super().__init__(parent)
         self._auth = auth_service
-        self.authenticated_user: UserAccount | None = None
+        self._on_authenticated = on_authenticated
 
         pharmacy = self._auth.get_pharmacy()
         pharmacy_name = pharmacy.name if pharmacy else "Offline Pharmacy Manager"
-
-        self.setWindowTitle(f"Medcoz — Staff Sign In ({pharmacy_name})")
-        self.setWindowIcon(create_medcoz_icon(64))
-        self.setWindowFlags(
-            Qt.WindowType.Window
-            | Qt.WindowType.WindowMinimizeButtonHint
-            | Qt.WindowType.WindowMaximizeButtonHint
-            | Qt.WindowType.WindowCloseButtonHint
-        )
-        self.setWindowState(Qt.WindowState.WindowMaximized)
 
         root = QHBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -320,15 +309,11 @@ class LoginDialog(QDialog):
         exit_btn = QPushButton("Exit")
         exit_btn.setProperty("class", "secondary")
         exit_btn.setFixedHeight(42)
-        exit_btn.setAutoDefault(False)
-        exit_btn.setDefault(False)
-        exit_btn.clicked.connect(self.reject)
+        exit_btn.clicked.connect(on_exit)
 
         sign_in_btn = QPushButton("Sign In")
         sign_in_btn.setProperty("class", "primary")
         sign_in_btn.setFixedHeight(42)
-        sign_in_btn.setAutoDefault(False)
-        sign_in_btn.setDefault(False)
         sign_in_btn.clicked.connect(self._submit)
 
         btn_row.addWidget(exit_btn, 1)
@@ -345,14 +330,25 @@ class LoginDialog(QDialog):
         root.addWidget(right, 6)
         self.username.setFocus()
 
+    def reset_form(self) -> None:
+        self.error_label.setVisible(False)
+        self.password.clear()
+        self.username.selectAll()
+        self.username.setFocus()
+
     def _submit(self) -> None:
         self.error_label.setVisible(False)
         try:
-            self.authenticated_user = self._auth.login(
+            user = self._auth.login(
                 username=self.username.text(),
                 password=self.password.text(),
             )
-            self.accept()
+            pharmacy = self._auth.get_pharmacy()
+            if pharmacy is None:
+                self.error_label.setText("Pharmacy profile not found.")
+                self.error_label.setVisible(True)
+                return
+            self._on_authenticated(pharmacy, user)
         except AppError as exc:
             self.error_label.setText(exc.message)
             self.error_label.setVisible(True)

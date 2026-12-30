@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QPushButton,
     QScrollArea,
+    QTableWidget,
     QToolTip,
     QVBoxLayout,
     QWidget,
@@ -56,11 +57,11 @@ class _KpiCard(QFrame):
         lay.addWidget(self.title)
         lay.addWidget(self.value)
 
-        self.subtitle = QLabel(subtitle)
+        self.subtitle = QLabel(subtitle, self)
         self.subtitle.setWordWrap(True)
         self.subtitle.setStyleSheet("color: #526663; font-size: 11px;")
-        self.subtitle.setVisible(bool(subtitle))
         lay.addWidget(self.subtitle)
+        self.subtitle.setVisible(bool(subtitle))
 
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         if self._on_click is not None and event.button() == Qt.MouseButton.LeftButton:
@@ -271,8 +272,8 @@ class DashboardPage(QWidget):
         self.card_low: _KpiCard | None = None
         self.card_expiry: _KpiCard | None = None
         self.trend_chart: _SalesTrendChart | None = None
-        self.recent_sales_table = None
-        self.watchlist_table = None
+        self.recent_sales_table: QTableWidget | None = None
+        self.watchlist_table: QTableWidget | None = None
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)

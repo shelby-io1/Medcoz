@@ -1,26 +1,29 @@
 import html
 
-from PySide6.QtCore import QDate
+from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
+    QFormLayout,
     QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
-from medcoz.core.database import DatabaseManager
+from medcoz.core.database import DatabaseManager, default_db_path
 from medcoz.core.exceptions import AppError
 from medcoz.core.money import Money
 from medcoz.core.permissions import PermissionCode, RoleCode
 from medcoz.services.auth_service import AuthService, PharmacyProfile, UserAccount
 from medcoz.services.report_service import ReportService
+from medcoz.ui.logo import MedcozLogoWidget
 from medcoz.ui.widgets import (
     MedcozModalDialog,
     make_date_edit,
@@ -328,7 +331,134 @@ class SettingsPage(QWidget):
             tabs.addTab(self.users_table, "Staff && Roles")
         if can_view_audit:
             tabs.addTab(self.audit_table, "Audit Logs")
+        tabs.addTab(self._build_about_tab(), "About Medcoz")
         root.addWidget(tabs)
+
+    def _build_about_tab(self) -> QWidget:
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+
+        container = QWidget()
+        lay = QVBoxLayout(container)
+        lay.setContentsMargins(4, 10, 4, 14)
+        lay.setSpacing(14)
+
+        # Card 1: Application Details
+        app_card = QFrame()
+        app_card.setProperty("class", "card")
+        app_lay = QVBoxLayout(app_card)
+        app_lay.setContentsMargins(22, 20, 22, 20)
+        app_lay.setSpacing(14)
+
+        brand_row = QHBoxLayout()
+        brand_row.setSpacing(14)
+        brand_row.addWidget(MedcozLogoWidget(54))
+        brand_col = QVBoxLayout()
+        brand_col.setSpacing(2)
+        app_name = QLabel("Medcoz")
+        app_name.setStyleSheet("font-size: 22px; font-weight: 800; color: #132220;")
+        app_sub = QLabel("Offline Pharmacy Management System  •  Version 1.0.0 (Windows Desktop)")
+        app_sub.setStyleSheet("font-size: 12px; font-weight: 600; color: #0F4C45;")
+        brand_col.addWidget(app_name)
+        brand_col.addWidget(app_sub)
+        brand_row.addLayout(brand_col)
+        brand_row.addStretch()
+        app_lay.addLayout(brand_row)
+
+        desc = QLabel(
+            "Medcoz is a fast, 100% offline Windows desktop application built for independent "
+            "pharmacies to manage daily counter POS sales, FEFO batch inventory, supplier "
+            "purchases, customer credit ledgers, operating expenses, and automated double-entry "
+            "accounting without requiring an internet connection."
+        )
+        desc.setWordWrap(True)
+        desc.setStyleSheet("color: #3D524F; font-size: 13px; line-height: 1.45;")
+        app_lay.addWidget(desc)
+
+        app_form = QFormLayout()
+        app_form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        app_form.setHorizontalSpacing(20)
+        app_form.setVerticalSpacing(8)
+
+        def _row_val(text: str, *, link: bool = False) -> QLabel:
+            lbl = QLabel(text)
+            lbl.setWordWrap(True)
+            lbl.setTextInteractionFlags(
+                Qt.TextInteractionFlag.TextBrowserInteraction
+                if link
+                else Qt.TextInteractionFlag.TextSelectableByMouse
+            )
+            if link:
+                lbl.setOpenExternalLinks(True)
+            lbl.setStyleSheet("color: #132220; font-size: 13px;")
+            return lbl
+
+        def _row_key(text: str) -> QLabel:
+            lbl = QLabel(text)
+            lbl.setStyleSheet("color: #526663; font-size: 12px; font-weight: 600;")
+            return lbl
+
+        app_form.addRow(_row_key("Edition:"), _row_val("Standalone Windows 64-bit Desktop App"))
+        app_form.addRow(
+            _row_key("Technology:"),
+            _row_val("Python 3.14 • PySide6 (Qt 6) • SQLite WAL • Argon2id"),
+        )
+        app_form.addRow(
+            _row_key("Core Modules:"),
+            _row_val(
+                "Counter POS (FEFO), Batch Inventory & Expiry Alerts, Multi-Item Purchases, "
+                "Customer & Supplier Ledgers, Double-Entry Accounting, 80mm PDF Receipts, "
+                "Excel Reports, Role-Based Access Control"
+            ),
+        )
+        app_form.addRow(_row_key("Local Database:"), _row_val(str(default_db_path())))
+        app_lay.addLayout(app_form)
+        lay.addWidget(app_card)
+
+        # Card 2: Developer Details
+        dev_card = QFrame()
+        dev_card.setProperty("class", "card")
+        dev_lay = QVBoxLayout(dev_card)
+        dev_lay.setContentsMargins(22, 18, 22, 20)
+        dev_lay.setSpacing(10)
+
+        dev_title = QLabel("Developer Details")
+        dev_title.setStyleSheet("font-size: 15px; font-weight: 800; color: #132220;")
+        dev_lay.addWidget(dev_title)
+
+        dev_form = QFormLayout()
+        dev_form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        dev_form.setHorizontalSpacing(20)
+        dev_form.setVerticalSpacing(8)
+        dev_form.addRow(_row_key("Developer:"), _row_val("Shahid Zahoor Khan"))
+        dev_form.addRow(_row_key("Phone:"), _row_val("03008307918"))
+        dev_form.addRow(
+            _row_key("Email:"),
+            _row_val(
+                "<a href='mailto:shahikhan2022@gmail.com' style='color:#0F4C45;'>"
+                "shahikhan2022@gmail.com</a>",
+                link=True,
+            ),
+        )
+        dev_form.addRow(
+            _row_key("Instagram:"),
+            _row_val(
+                "<a href='https://instagram.com/shahi.khan.io1' style='color:#0F4C45;'>"
+                "@shahi.khan.io1</a>",
+                link=True,
+            ),
+        )
+        dev_form.addRow(
+            _row_key("Data & Privacy:"),
+            _row_val("100% local offline storage — no telemetry, no cloud sync required."),
+        )
+        dev_lay.addLayout(dev_form)
+        lay.addWidget(dev_card)
+
+        lay.addStretch()
+        scroll.setWidget(container)
+        return scroll
 
     def refresh_data(self) -> None:
         if self._can_view_users:
